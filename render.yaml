@@ -14,7 +14,7 @@ services:
       - key: NODE_VERSION
         value: "22"
       - key: CORS_ORIGIN
-        value: "*"             # tighten to the frontend URL once it is deployed
+        value: "https://prakharsingh42.github.io"   # the GitHub Pages origin
       - key: SEED
         value: "42"
       - key: DEBUG_CONTROLS
