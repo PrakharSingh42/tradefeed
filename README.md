@@ -79,8 +79,8 @@ Backend environment: `PORT` (8080) · `SEED` (42) · `WARMUP_MINUTES` (90, per s
 ## Deployment (bonus: separate services, automated builds, env-based config)
 
 * `backend/Dockerfile`, `frontend/Dockerfile` (Next `standalone` output; `NEXT_PUBLIC_*` are Docker build args).
-* `render.yaml` — Render blueprint with two independent services (backend health check at `/health`).
-  The frontend also deploys unchanged to Vercel (root dir `frontend`, env `NEXT_PUBLIC_API_URL`).
+* `render.yaml` — Render blueprint for the **backend** (plain Node runtime, no Docker; health check at `/health`).
+  The frontend deploys to Vercel (root dir `frontend`, env `NEXT_PUBLIC_API_URL=<backend https URL>`), or to any Node/Docker host.
 * `.github/workflows/ci.yml` — on every push: install, type-check, test and build both services.
 
 > Note: the deployed URL and screen recording are deliverables only you can produce (they need your hosting account);

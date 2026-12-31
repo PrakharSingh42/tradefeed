@@ -1,23 +1,23 @@
-# Render blueprint: two independent services (separate build + env config)
+# Render blueprint — backend only (plain Node runtime, no Docker).
+# The frontend deploys separately (Vercel, root dir "frontend", env NEXT_PUBLIC_API_URL=<this service's https URL>).
 services:
   - type: web
     name: tradefeed-backend
-    runtime: docker
-    dockerfilePath: ./backend/Dockerfile
-    dockerContext: ./backend
+    runtime: node
+    rootDir: backend
+    plan: free
+    # typescript is a devDependency, so install dev deps for the build
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm run start:prod
     healthCheckPath: /health
     envVars:
+      - key: NODE_VERSION
+        value: "22"
       - key: CORS_ORIGIN
-        value: "*"            # tighten to the frontend URL in production
+        value: "*"             # tighten to the frontend URL once it is deployed
       - key: SEED
         value: "42"
       - key: DEBUG_CONTROLS
         value: "true"
-  - type: web
-    name: tradefeed-frontend
-    runtime: docker
-    dockerfilePath: ./frontend/Dockerfile
-    dockerContext: ./frontend
-    envVars:
-      - key: NEXT_PUBLIC_API_URL   # set to the backend's public https URL (build-time)
-        sync: false
+      - key: WARMUP_MINUTES
+        value: "90"
