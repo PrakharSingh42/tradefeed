@@ -1,0 +1,23 @@
+# Render blueprint: two independent services (separate build + env config)
+services:
+  - type: web
+    name: tradefeed-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health
+    envVars:
+      - key: CORS_ORIGIN
+        value: "*"            # tighten to the frontend URL in production
+      - key: SEED
+        value: "42"
+      - key: DEBUG_CONTROLS
+        value: "true"
+  - type: web
+    name: tradefeed-frontend
+    runtime: docker
+    dockerfilePath: ./frontend/Dockerfile
+    dockerContext: ./frontend
+    envVars:
+      - key: NEXT_PUBLIC_API_URL   # set to the backend's public https URL (build-time)
+        sync: false
