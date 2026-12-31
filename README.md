@@ -5,6 +5,15 @@ that generates the market data and serves it over REST + WebSocket. The core fea
 owns a per-connection delivery tier (`full` / `degraded` / `minimal`) based on latency and jitter the client
 reports, while the underlying candles stay exactly correct at every tier.
 
+| | |
+|---|---|
+| **Live app** | https://prakharsingh42.github.io/tradefeed/ (GitHub Pages) |
+| **Backend** | https://tradefeed-backend.onrender.com — try `/health` and `/api/meta` (Render free tier: the first request after idle can take ~1 min to wake it) |
+| **Source** | https://github.com/PrakharSingh42/tradefeed |
+
+On the live site the client↔server round trip is real internet latency (often 150–300 ms), so the adaptive tier will
+usually settle on **degraded** by itself — that is the feature working. Use *Developer tools → Force tier* to compare.
+
 ```
 backend/    Node 20+ · TypeScript · ws        (feed generator, REST, WebSocket, tier state machine)
 frontend/   Next.js (App Router) · React 19 · TypeScript · zustand · lightweight-charts
@@ -70,22 +79,30 @@ The frontend reads two build-time variables (`frontend/.env.example`):
 | `NEXT_PUBLIC_WS_URL` | derived: `NEXT_PUBLIC_API_URL` with `ws(s)://` + `/ws` | WebSocket URL |
 
 * **Local:** defaults above, nothing to configure.
-* **Deployed:** deploy the backend somewhere with WebSocket support, then build the frontend with
-  `NEXT_PUBLIC_API_URL=https://<backend-host>` (https ⇒ wss is derived automatically). Set the backend's
-  `CORS_ORIGIN` to the frontend origin.
+* **Deployed:** see *Deployment* below. Build the frontend with `NEXT_PUBLIC_API_URL=https://<backend-host>`
+  (https ⇒ wss is derived automatically) and set the backend's `CORS_ORIGIN` to the frontend origin.
 
-Backend environment: `PORT` (8080) · `SEED` (42) · `WARMUP_MINUTES` (90, per symbol) · `CORS_ORIGIN` (`*`) · `DEBUG_CONTROLS` (`true`).
+Backend environment: `PORT` (8080) · `SEED` (42) · `WARMUP_MINUTES` (90, per symbol) · `CORS_ORIGIN` (`*` by default; the Render deployment restricts it to the frontend origin) · `DEBUG_CONTROLS` (`true`).
 
 ## Deployment (bonus: separate services, automated builds, env-based config)
 
-* `backend/Dockerfile`, `frontend/Dockerfile` (Next `standalone` output; `NEXT_PUBLIC_*` are Docker build args).
-* `render.yaml` — Render blueprint for the **backend** (plain Node runtime, no Docker; health check at `/health`).
-  The frontend deploys to Vercel (root dir `frontend`, env `NEXT_PUBLIC_API_URL=<backend https URL>`), or to any Node/Docker host.
-* `.github/workflows/pages.yml` — builds the frontend as a static export (`STATIC_EXPORT=true`, `BASE_PATH=/tradefeed`) and deploys it to **GitHub Pages**; the backend URL is inlined from repo variable `API_URL` (default: the Render service).
-* `.github/workflows/ci.yml` — on every push: install, type-check, test and build both services.
+| Piece | Where | How |
+|---|---|---|
+| **Backend** (REST + WebSocket) | Render web service (Node, free plan) | `render.yaml` blueprint: root `backend`, build `npm install --include=dev && npm run build`, start `npm run start:prod`, health check `/health`. Env: `CORS_ORIGIN`, `SEED`, `WARMUP_MINUTES`, `DEBUG_CONTROLS`, `NODE_VERSION`. |
+| **Frontend** | GitHub Pages | `.github/workflows/pages.yml` builds a static export (`STATIC_EXPORT=true`, `BASE_PATH=/tradefeed`) and publishes it on every push that touches `frontend/`. The backend URL is inlined at build time from repo variable `API_URL` (default: the Render URL above). |
+| **CI** | GitHub Actions | `.github/workflows/ci.yml`: install, type-check, test and build both services on every push. |
 
-> Note: the deployed URL and screen recording are deliverables only you can produce (they need your hosting account);
-> everything required to produce them is in this repo.
+Notes
+* The frontend is fully client-side (all data comes from the backend), so a static host is enough. A long-running host is only
+  needed for the **backend**, because it holds WebSocket connections — serverless platforms are not suitable for it.
+* `CORS_ORIGIN` on the backend must equal the frontend origin (`https://prakharsingh42.github.io`; no path). In Render it is
+  an environment variable; changing it requires a redeploy. Render did not auto-redeploy on git pushes for this service, so use
+  **Manual Deploy** after backend code changes.
+* **Docker is optional.** `backend/Dockerfile` and `frontend/Dockerfile` (Next `standalone` output; `NEXT_PUBLIC_*` are build
+  args) are provided for container hosts but are not used by the deployment above and were not built in CI.
+* To deploy your own copy: fork, deploy the backend (Render *New → Blueprint*), set repo variable `API_URL` to its URL, set
+  `BASE_PATH` in `pages.yml` to your repo name, enable *Settings → Pages → Source: GitHub Actions*, and set the backend's
+  `CORS_ORIGIN` to your Pages origin.
 
 ## Architecture
 
@@ -97,7 +114,7 @@ Backend environment: `PORT` (8080) · `SEED` (42) · `WARMUP_MINUTES` (90, per s
 | `prng.ts`, `simulator.ts` | Seeded (mulberry32) market simulator: mean-reverting random-walk fair price, Poisson trades that **execute against the book**, book churn around fair price. Same seed + same step timestamps ⇒ identical output. |
 | `orderBook.ts` | Authoritative book, change tracking, monotonically increasing `seq`, delta merging. |
 | `candles.ts` | OHLCV series per interval (`1s 5s 1m 5m`) built from **every** trade. |
-| `engine.ts` | 100 ms tick loop, 2 h virtual-time warm-up of history, emits `tick` and merged `book` events. |
+| `engine.ts` | 100 ms tick loop, virtual-time warm-up of history (`WARMUP_MINUTES`, default 90), emits `tick` and merged `book` events. |
 | `tier.ts` | Pure per-connection tier state machine (time injected → unit-testable). |
 | `session.ts` | One per WebSocket: protocol handling, coalescing, tier-based flush cadence, debug controls. |
 | `server.ts` | HTTP (REST + CORS) and `ws` server, liveness pings. |
@@ -115,7 +132,7 @@ Backend environment: `PORT` (8080) · `SEED` (42) · `WARMUP_MINUTES` (90, per s
 | Preferences / hooks | `lib/prefs.ts`, `lib/hooks.ts` (theme, persistence, shortcuts, tab title, price flash) |
 
 **Why App Router:** the page is one client-side screen, so routing features don't matter; the App Router is
-the current default, supports the standalone build output, and keeps the server/client boundary explicit
+the current default, supports both the standalone server output and a static export, and keeps the server/client boundary explicit
 (`page.tsx` is a server component that renders the `'use client'` `TradingScreen`).
 
 **State management — zustand (vanilla store + `useStore`).** Updates arrive at up to 10 Hz from non-React code
@@ -254,6 +271,8 @@ price/size/book sequence for a given seed is the same.
 
 ## Tests
 
+49 automated tests (16 backend, 33 frontend), run in CI on every push: `npm test` in `backend/` and `frontend/`.
+
 * `backend/test/tier.test.ts` — first report, spike tolerance, skip-tier downgrade, hysteresis band (no flapping),
   stepwise recovery, missing-report fallback, forced override, malformed reports.
 * `backend/test/feed.test.ts` — multi-symbol isolation, watchlist throttling per tier, determinism, book invariants (≥10 levels/side, uncrossed, gap-free ids), delta chain
@@ -275,6 +294,7 @@ interval switching, candle forming/updating and late-response handling is our co
 
 * One process: sessions and engines are in-memory, so scaling horizontally would need a shared feed (or identical seeds).
 * Header/watchlist stats are a rolling **1 h** window (history is simulated for 90 minutes at start-up), not 24 h.
+* The Render free instance sleeps when idle, so the first request after a pause is slow and history is regenerated on wake-up.
 * The backend warm-up takes about 5 seconds for all six symbols at start-up and history is not persisted across restarts.
 * Candles are only produced for buckets that contain trades (no synthetic empty candles).
 * Watchlist order, theme, alerts and last market are stored per browser (`localStorage`), not per user account; alerts fire only while the page is open.
